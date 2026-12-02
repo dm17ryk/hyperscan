@@ -1,7 +1,10 @@
 name: Unit tests
 
-# Upstream's unit tests (unit-hyperscan, unit-internal) on the CILogg fork, with the database
-# integrity HMAC on (upstream behaviour, OpenSSL) and off (as CILogg builds the library).
+# Upstream's unit tests on the CILogg fork, with the database integrity HMAC on (upstream
+# behaviour, OpenSSL) and off (as CILogg builds the library):
+#  - unit-hyperscan in a Release build, as upstream runs it: its forged-database tests check that
+#    bad input is handled safely at runtime, and some reach debug-only assertions first;
+#  - unit-internal in a Debug build, the only build type that defines it (and -Werror applies).
 on:
   pull_request:
   push:
@@ -13,11 +16,17 @@ permissions:
 
 jobs:
   unit:
-    name: unit (DB_INTEGRITY_HMAC=${{ matrix.hmac }})
+    name: ${{ matrix.suite }} (DB_INTEGRITY_HMAC=${{ matrix.hmac }})
     strategy:
       fail-fast: false
       matrix:
         hmac: [ON, OFF]
+        suite: [unit-hyperscan, unit-internal]
+        include:
+          - suite: unit-hyperscan
+            build_type: Release
+          - suite: unit-internal
+            build_type: Debug
     runs-on: ubuntu-24.04
     timeout-minutes: 150
     steps:
@@ -26,15 +35,14 @@ jobs:
         run: |
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends cmake ninja-build ragel libboost-dev libssl-dev python3 pkg-config
-      # Debug: unit-internal exists only in non-release builds, and asserts stay on.
       - name: Configure
         run: >
-          cmake -B build -G Ninja -DCMAKE_BUILD_TYPE=Debug
+          cmake -B build -G Ninja -DCMAKE_BUILD_TYPE=${{ matrix.build_type }}
           -DBUILD_UNIT=ON -DDB_INTEGRITY_HMAC=${{ matrix.hmac }}
           -DBUILD_SHARED_LIBS=OFF -DBUILD_STATIC_AND_SHARED=OFF -DFAT_RUNTIME=OFF
       - name: Build
-        # -k 0: report every compile error of the Debug (-Werror) build in one run.
-        run: cmake --build build --target unit-hyperscan unit-internal -- -k 0
+        # -k 0: report every compile error in one run.
+        run: cmake --build build --target ${{ matrix.suite }} -- -k 0
       - name: Check the library does not need OpenSSL with the HMAC off
         if: matrix.hmac == 'OFF'
         run: |
@@ -42,7 +50,5 @@ jobs:
             echo "libhs.a references OpenSSL symbols although DB_INTEGRITY_HMAC=OFF" >&2
             exit 1
           fi
-      - name: unit-internal
-        run: ./build/bin/unit-internal
-      - name: unit-hyperscan
-        run: ./build/bin/unit-hyperscan
+      - name: ${{ matrix.suite }}
+        run: ./build/bin/${{ matrix.suite }}
