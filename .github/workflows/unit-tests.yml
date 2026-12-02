@@ -1,0 +1,45 @@
+name: Unit tests
+
+# Upstream's unit tests (unit-hyperscan, unit-internal) on the CILogg fork, with the database
+# integrity HMAC on (upstream behaviour, OpenSSL) and off (as CILogg builds the library).
+on:
+  pull_request:
+  push:
+    branches: [master]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  unit:
+    name: unit (DB_INTEGRITY_HMAC=${{ matrix.hmac }})
+    strategy:
+      fail-fast: false
+      matrix:
+        hmac: [ON, OFF]
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install build dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends cmake ninja-build ragel libboost-dev libssl-dev python3 pkg-config
+      - name: Configure
+        run: >
+          cmake -B build -G Ninja -DCMAKE_BUILD_TYPE=Release
+          -DBUILD_UNIT=ON -DDB_INTEGRITY_HMAC=${{ matrix.hmac }}
+          -DBUILD_SHARED_LIBS=OFF -DBUILD_STATIC_AND_SHARED=OFF -DFAT_RUNTIME=OFF
+      - name: Build
+        run: cmake --build build --target unit-hyperscan unit-internal
+      - name: Check the library does not need OpenSSL with the HMAC off
+        if: matrix.hmac == 'OFF'
+        run: |
+          if nm -C build/lib/libhs.a | grep -E " U (HMAC|EVP_|CRYPTO_)"; then
+            echo "libhs.a references OpenSSL symbols although DB_INTEGRITY_HMAC=OFF" >&2
+            exit 1
+          fi
+      - name: unit-internal
+        run: ./build/bin/unit-internal
+      - name: unit-hyperscan
+        run: ./build/bin/unit-hyperscan
