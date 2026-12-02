@@ -33,7 +33,8 @@ jobs:
           -DBUILD_UNIT=ON -DDB_INTEGRITY_HMAC=${{ matrix.hmac }}
           -DBUILD_SHARED_LIBS=OFF -DBUILD_STATIC_AND_SHARED=OFF -DFAT_RUNTIME=OFF
       - name: Build
-        run: cmake --build build --target unit-hyperscan unit-internal
+        # -k 0: report every compile error of the Debug (-Werror) build in one run.
+        run: cmake --build build --target unit-hyperscan unit-internal -- -k 0
       - name: Check the library does not need OpenSSL with the HMAC off
         if: matrix.hmac == 'OFF'
         run: |
