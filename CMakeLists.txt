@@ -1481,9 +1481,10 @@ target_include_directories(hs_runtime SYSTEM PUBLIC ${hs_include_dirs})
 target_include_directories(hs_compile SYSTEM PUBLIC ${hs_include_dirs})
 target_include_directories(hs SYSTEM PUBLIC ${hs_include_dirs})
 
-target_compile_options(hs_runtime PRIVATE "-fpermissive")
-target_compile_options(hs_compile PRIVATE "-fpermissive")
-target_compile_options(hs PRIVATE "-fpermissive")
+# C++ only: GCC rejects -fpermissive for C sources (fatal under the Debug build's -Werror).
+target_compile_options(hs_runtime PRIVATE "$<$<COMPILE_LANGUAGE:CXX>:-fpermissive>")
+target_compile_options(hs_compile PRIVATE "$<$<COMPILE_LANGUAGE:CXX>:-fpermissive>")
+target_compile_options(hs PRIVATE "$<$<COMPILE_LANGUAGE:CXX>:-fpermissive>")
 
 
 

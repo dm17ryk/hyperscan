@@ -154,7 +154,7 @@ static size_t find_mapping(const void *ptr, int unlink) {
     return 0;
 }
 
-void *hs_db_alloc(size_t size) {
+void *HS_CDECL hs_db_alloc(size_t size) {
     if (hs_database_alloc != malloc) {
         return hs_database_alloc(size);
     }
@@ -177,7 +177,7 @@ void *hs_db_alloc(size_t size) {
     return base;
 }
 
-void hs_db_free(void *ptr, size_t size) {
+void HS_CDECL hs_db_free(void *ptr, size_t size) {
     (void)size; /* the recorded length is authoritative */
     if (!ptr) {
         return;
@@ -192,7 +192,7 @@ void hs_db_free(void *ptr, size_t size) {
     }
 }
 
-void hs_db_protect(void *ptr, size_t size) {
+void HS_CDECL hs_db_protect(void *ptr, size_t size) {
     (void)size;
     if (!ptr) {
         return;
@@ -205,7 +205,7 @@ void hs_db_protect(void *ptr, size_t size) {
     unlock_mappings();
 }
 
-void hs_db_unprotect(void *ptr, size_t size) {
+void HS_CDECL hs_db_unprotect(void *ptr, size_t size) {
     (void)size;
     if (!ptr) {
         return;

@@ -36,10 +36,12 @@
  *
  * With the CMake option DB_INTEGRITY_HMAC (HS_DB_INTEGRITY_HMAC defined) the
  * OpenSSL HMAC is used, as upstream. Without it the library does not depend
- * on OpenSSL: the digest is 32 zero bytes. Databases compiled by such a build
- * still verify, a database serialized by an HMAC-enabled build is rejected
- * (its stored digest is not zero), and every structural validation of a
- * database runs in both builds.
+ * on OpenSSL: the digest is a 64-bit FNV-1a checksum of the data (in the
+ * first 8 of the 32 bytes, the rest zero). That keeps the corruption check
+ * the CRC32 used to provide before upstream replaced it with the HMAC: a
+ * changed byte in a database is still rejected. A database serialized by an
+ * HMAC-enabled build is rejected too (its digest differs), and every
+ * structural validation of a database runs in both builds.
  *
  * hs_db_hmac() has the signature and return convention of OpenSSL's HMAC()
  * with the key arguments bound, so call sites only change by name.
@@ -67,9 +69,16 @@ static inline unsigned char *hs_db_hmac(const void *data, size_t len,
     return HMAC(EVP_sha256(), HS_DB_HMAC_KEY, sizeof(HS_DB_HMAC_KEY),
                 (const unsigned char *)data, len, out, out_len);
 #else
-    (void)data;
-    (void)len;
+    /* 64-bit FNV-1a: detects corruption, not forgery (nor does the upstream
+     * HMAC, whose key is published). */
+    const unsigned char *p = (const unsigned char *)data;
+    unsigned long long hash = 0xcbf29ce484222325ULL;
+    for (size_t i = 0; i < len; i++) {
+        hash ^= p[i];
+        hash *= 0x100000001b3ULL;
+    }
     memset(out, 0, 32);
+    memcpy(out, &hash, sizeof(hash));
     if (out_len) {
         *out_len = 32;
     }

@@ -148,17 +148,20 @@ hs_error_t validDatabase(const hs_database_t *db) {
 
 hs_error_t dbIsValid(const struct hs_database *db);
 
+/* HS_CDECL: the unit tests call these and are built without the library's
+ * default calling convention (/Gv on Windows). */
+
 /** Allocate page-aligned memory for a database via mmap. */
-void *hs_db_alloc(size_t size);
+void *HS_CDECL hs_db_alloc(size_t size);
 
 /** Free mmap-allocated database memory. */
-void hs_db_free(void *ptr, size_t size);
+void HS_CDECL hs_db_free(void *ptr, size_t size);
 
 /** Mark database memory as read-only (PROT_READ) after HMAC computation. */
-void hs_db_protect(void *ptr, size_t size);
+void HS_CDECL hs_db_protect(void *ptr, size_t size);
 
 /** Restore database memory to read-write before freeing. */
-void hs_db_unprotect(void *ptr, size_t size);
+void HS_CDECL hs_db_unprotect(void *ptr, size_t size);
 
 /**
  * Validate the RoseStateOffsets layout against field counts.
