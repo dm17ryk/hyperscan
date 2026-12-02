@@ -19,15 +19,17 @@ jobs:
       matrix:
         hmac: [ON, OFF]
     runs-on: ubuntu-24.04
+    timeout-minutes: 150
     steps:
       - uses: actions/checkout@v4
       - name: Install build dependencies
         run: |
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends cmake ninja-build ragel libboost-dev libssl-dev python3 pkg-config
+      # Debug: unit-internal exists only in non-release builds, and asserts stay on.
       - name: Configure
         run: >
-          cmake -B build -G Ninja -DCMAKE_BUILD_TYPE=Release
+          cmake -B build -G Ninja -DCMAKE_BUILD_TYPE=Debug
           -DBUILD_UNIT=ON -DDB_INTEGRITY_HMAC=${{ matrix.hmac }}
           -DBUILD_SHARED_LIBS=OFF -DBUILD_STATIC_AND_SHARED=OFF -DFAT_RUNTIME=OFF
       - name: Build
