@@ -42,8 +42,9 @@
  *    (mmap on POSIX, VirtualAlloc on Windows) and records the mapping.
  *    hs_db_protect() then makes it read-only, so a stray write into a
  *    compiled database faults instead of corrupting it silently.
- *  - With a custom allocator (hs_set_database_allocator), memory comes from
- *    that allocator and is never re-protected: it may not be page aligned.
+ *  - With a custom allocator or free callback (hs_set_database_allocator),
+ *    memory comes from that allocator, is released through that callback,
+ *    and is never re-protected: it may not be page aligned.
  *  - Protection and unmapping only ever apply to mappings recorded here, so
  *    memory a caller passed in (hs_deserialize_database_at) is never touched,
  *    and changing the allocator between allocation and free is safe.
@@ -154,8 +155,14 @@ static size_t find_mapping(const void *ptr, int unlink) {
     return 0;
 }
 
+/** The default allocator pair: a custom alloc or free callback means the
+ *  caller manages database memory. */
+static int default_allocator(void) {
+    return hs_database_alloc == malloc && hs_database_free == free;
+}
+
 void *HS_CDECL hs_db_alloc(size_t size) {
-    if (hs_database_alloc != malloc) {
+    if (!default_allocator()) {
         return hs_database_alloc(size);
     }
     const size_t length = whole_pages(size);

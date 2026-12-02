@@ -1385,6 +1385,16 @@ if (DB_INTEGRITY_HMAC AND NOT BUILD_SHARED_LIBS)
     target_link_libraries(hs OpenSSL::Crypto)
 endif()
 
+# src/db_protect.c serializes its mapping registry with a pthread mutex
+# (libpthread is separate before glibc 2.34).
+if (NOT WIN32)
+    find_package(Threads REQUIRED)
+    if (NOT BUILD_SHARED_LIBS)
+        target_link_libraries(hs_runtime Threads::Threads)
+        target_link_libraries(hs Threads::Threads)
+    endif()
+endif()
+
 if (NOT BUILD_SHARED_LIBS)
     #install(TARGETS hs_runtime DESTINATION ${CMAKE_INSTALL_LIBDIR})
 endif()
@@ -1409,6 +1419,9 @@ if (BUILD_STATIC_AND_SHARED OR BUILD_SHARED_LIBS)
         LINKER_LANGUAGE C)
     if (DB_INTEGRITY_HMAC)
         target_link_libraries(hs_runtime_shared OpenSSL::Crypto)
+    endif()
+    if (NOT WIN32)
+        target_link_libraries(hs_runtime_shared Threads::Threads)
     endif()
     install(TARGETS hs_runtime_shared
         RUNTIME DESTINATION ${CMAKE_INSTALL_BINDIR}
@@ -1453,6 +1466,9 @@ if (BUILD_STATIC_AND_SHARED OR BUILD_SHARED_LIBS)
     add_dependencies(hs_shared ragel_Parser)
     if (DB_INTEGRITY_HMAC)
         target_link_libraries(hs_shared OpenSSL::Crypto)
+    endif()
+    if (NOT WIN32)
+        target_link_libraries(hs_shared Threads::Threads)
     endif()
     set_target_properties(hs_shared PROPERTIES
         OUTPUT_NAME hs
