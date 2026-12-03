@@ -16,7 +16,7 @@ permissions:
 
 jobs:
   unit:
-    name: ${{ matrix.suite }} (DB_INTEGRITY_HMAC=${{ matrix.hmac }})
+    name: ${{ matrix.suite }} (DB_INTEGRITY_HMAC=${{ matrix.hmac }}, ${{ matrix.os }})
     strategy:
       fail-fast: false
       matrix:
@@ -27,7 +27,13 @@ jobs:
             build_type: Release
           - suite: unit-internal
             build_type: Debug
-    runs-on: ubuntu-24.04
+          # The HMAC-off jobs (CILogg's configuration) run on an older glibc, like CILogg's
+          # AppImage build: glibc before POSIX 2024 hides MAP_ANONYMOUS under -std=c99.
+          - hmac: ON
+            os: ubuntu-24.04
+          - hmac: OFF
+            os: ubuntu-22.04
+    runs-on: ${{ matrix.os }}
     timeout-minutes: 150
     steps:
       - uses: actions/checkout@v4

@@ -50,6 +50,13 @@
  *    and changing the allocator between allocation and free is safe.
  */
 
+/* The library is compiled with -std=c99, which hides mmap's MAP_ANONYMOUS
+ * in glibc's <sys/mman.h>: ask for the default (BSD and SVID) interfaces
+ * before any header is included. */
+#if !defined(_WIN32) && !defined(_DEFAULT_SOURCE)
+#define _DEFAULT_SOURCE 1
+#endif
+
 #include "allocator.h"
 #include "database.h"
 #include "hs_common.h"
@@ -66,6 +73,9 @@
 #include <pthread.h>
 #include <sys/mman.h>
 #include <unistd.h>
+#if !defined(MAP_ANONYMOUS) && defined(MAP_ANON)
+#define MAP_ANONYMOUS MAP_ANON
+#endif
 #endif
 
 /** One page mapping made by hs_db_alloc(). */
