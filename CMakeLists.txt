@@ -72,6 +72,15 @@ endif ()
 #include_directories(${PROJECT_BINARY_DIR})
 #include_directories(SYSTEM include)
 
+# HMAC-SHA256 database integrity digest (upstream behaviour, needs OpenSSL).
+# Off: no OpenSSL dependency; see src/db_hmac.h for what the digest becomes.
+option(DB_INTEGRITY_HMAC "HMAC-SHA256 integrity digest over compiled databases (needs OpenSSL)" ON)
+if (DB_INTEGRITY_HMAC)
+    find_package(OpenSSL REQUIRED)
+    include_directories(SYSTEM ${OPENSSL_INCLUDE_DIR})
+    add_definitions(-DHS_DB_INTEGRITY_HMAC)
+endif()
+
 include (${CMAKE_MODULE_PATH}/boost.cmake)
 
 # -- make this work? set(python_ADDITIONAL_VERSIONS 2.7 2.6)
@@ -103,11 +112,16 @@ endif()
 option(OPTIMISE "Turns off compiler optimizations (on by default unless debug output enabled or coverage testing)" TRUE)
 
 option(DEBUG_OUTPUT "Enable debug output (warning: very verbose)" FALSE)
+option(VALIDATE_PATTERN_INPUT "Enable pattern input validation (default FALSE)" FALSE)
 
 if(DEBUG_OUTPUT)
     add_definitions(-DDEBUG)
     set(OPTIMISE FALSE)
 endif(DEBUG_OUTPUT)
+
+if(VALIDATE_PATTERN_INPUT)
+  add_definitions(-DVALIDATE_PATTERN_INPUT)
+endif()
 
 option(BUILD_SHARED_LIBS "Build shared libs instead of static" OFF)
 option(BUILD_STATIC_AND_SHARED "Build shared libs as well as static" OFF)
@@ -520,6 +534,9 @@ if (NOT WIN32)
             set(PRIVATE_LIBS "${PRIVATE_LIBS} -l${LIB}")
         endif()
     endforeach()
+    if (DB_INTEGRITY_HMAC)
+        set(PRIVATE_LIBS "${PRIVATE_LIBS} -lcrypto")
+    endif()
 
     #configure_file(libhs.pc.in libhs.pc @ONLY) # only replace @ quoted vars
     #install(FILES ${CMAKE_BINARY_DIR}/libhs.pc
@@ -595,6 +612,7 @@ SET(hs_HEADERS
 
 set (hs_exec_common_SRCS
     src/alloc.c
+    src/db_protect.c
     src/scratch.c
     src/util/cpuid_flags.c
     src/util/cpuid_flags.h
@@ -606,8 +624,6 @@ set (hs_exec_SRCS
     src/hs_version.h.in
     src/ue2common.h
     src/allocator.h
-    src/crc32.c
-    src/crc32.h
     src/report.h
     src/runtime.c
     src/stream_compress.c
@@ -754,7 +770,6 @@ set (hs_exec_avx2_SRCS
 
 SET (hs_compile_SRCS
     ${hs_HEADERS}
-    src/crc32.h
     src/database.h
     src/grey.cpp
     src/grey.h
@@ -1364,6 +1379,22 @@ else (FAT_RUNTIME)
 
 endif (NOT FAT_RUNTIME)
 
+# Link OpenSSL to all library targets that need HMAC
+if (DB_INTEGRITY_HMAC AND NOT BUILD_SHARED_LIBS)
+    target_link_libraries(hs_runtime OpenSSL::Crypto)
+    target_link_libraries(hs OpenSSL::Crypto)
+endif()
+
+# src/db_protect.c serializes its mapping registry with a pthread mutex
+# (libpthread is separate before glibc 2.34).
+if (NOT WIN32)
+    find_package(Threads REQUIRED)
+    if (NOT BUILD_SHARED_LIBS)
+        target_link_libraries(hs_runtime Threads::Threads)
+        target_link_libraries(hs Threads::Threads)
+    endif()
+endif()
+
 if (NOT BUILD_SHARED_LIBS)
     #install(TARGETS hs_runtime DESTINATION ${CMAKE_INSTALL_LIBDIR})
 endif()
@@ -1386,6 +1417,12 @@ if (BUILD_STATIC_AND_SHARED OR BUILD_SHARED_LIBS)
         OUTPUT_NAME hs_runtime
         MACOSX_RPATH ON
         LINKER_LANGUAGE C)
+    if (DB_INTEGRITY_HMAC)
+        target_link_libraries(hs_runtime_shared OpenSSL::Crypto)
+    endif()
+    if (NOT WIN32)
+        target_link_libraries(hs_runtime_shared Threads::Threads)
+    endif()
     install(TARGETS hs_runtime_shared
         RUNTIME DESTINATION ${CMAKE_INSTALL_BINDIR}
         ARCHIVE DESTINATION ${CMAKE_INSTALL_LIBDIR}
@@ -1427,6 +1464,12 @@ if (BUILD_STATIC_AND_SHARED OR BUILD_SHARED_LIBS)
     add_library(hs_shared SHARED ${hs_shared_SRCS} hs.def)
 
     add_dependencies(hs_shared ragel_Parser)
+    if (DB_INTEGRITY_HMAC)
+        target_link_libraries(hs_shared OpenSSL::Crypto)
+    endif()
+    if (NOT WIN32)
+        target_link_libraries(hs_shared Threads::Threads)
+    endif()
     set_target_properties(hs_shared PROPERTIES
         OUTPUT_NAME hs
         VERSION ${LIB_VERSION}
@@ -1454,9 +1497,22 @@ target_include_directories(hs_runtime SYSTEM PUBLIC ${hs_include_dirs})
 target_include_directories(hs_compile SYSTEM PUBLIC ${hs_include_dirs})
 target_include_directories(hs SYSTEM PUBLIC ${hs_include_dirs})
 
-target_compile_options(hs_runtime PRIVATE "-fpermissive")
-target_compile_options(hs_compile PRIVATE "-fpermissive")
-target_compile_options(hs PRIVATE "-fpermissive")
+# C++ only: GCC rejects -fpermissive for C sources (fatal under the Debug build's -Werror).
+target_compile_options(hs_runtime PRIVATE "$<$<COMPILE_LANGUAGE:CXX>:-fpermissive>")
+target_compile_options(hs_compile PRIVATE "$<$<COMPILE_LANGUAGE:CXX>:-fpermissive>")
+target_compile_options(hs PRIVATE "$<$<COMPILE_LANGUAGE:CXX>:-fpermissive>")
 
 
 
+
+# Upstream unit tests (unit-hyperscan, unit-internal) for checking the fork, off by default: the
+# CILogg build only needs the libraries. Restores the include directories and the util library
+# that the CILogg changes removed from the default build.
+option(BUILD_UNIT "Build the Hyperscan unit tests (needs Boost)" OFF)
+if (BUILD_UNIT)
+    include_directories(${PROJECT_SOURCE_DIR}/src)
+    include_directories(${PROJECT_BINARY_DIR})
+    include_directories(SYSTEM include)
+    add_subdirectory(util)
+    add_subdirectory(unit)
+endif()

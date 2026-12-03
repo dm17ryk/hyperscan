@@ -29,29 +29,18 @@
 #ifndef UTIL_MAKE_UNIQUE_H
 #define UTIL_MAKE_UNIQUE_H
 
+// std::make_unique from C++14 (CILogg builds Hyperscan as C++17) and in VC++ 2013 onwards;
+// Boost's otherwise, e.g. in Hyperscan's own C++11 build of the unit tests.
+#if __cplusplus >= 201402L || ((defined(_WIN32) || defined(_WIN64)) && (_MSC_VER > 1700))
 #include <memory>
 namespace ue2 {
 using std::make_unique;
 }
-
-#if 0
-#if (defined(_WIN32) || defined(_WIN64)) && (_MSC_VER > 1700)
-// VC++ 2013 onwards has make_unique in the STL
-#define USE_STD
-#include <memory>
 #else
 #include <boost/smart_ptr/make_unique.hpp>
-#endif
-
 namespace ue2 {
-#if defined(USE_STD)
-using std::make_unique;
-#else
 using boost::make_unique;
-#endif
 }
-
-#undef USE_STD
 #endif
 
 #endif // UTIL_MAKE_UNIQUE_H

@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 2015-2017, Intel Corporation
+ * Copyright (c) 2015-2026, Intel Corporation
  *
  * Redistribution and use in source and binary forms, with or without
  * modification, are permitted provided that the following conditions are met:
@@ -30,6 +30,7 @@
 
 #include "gtest/gtest.h"
 #include "hs.h"
+#include "database.h"
 #include "test_util.h"
 
 static char garbage[] = "TEST(HyperscanArgChecks, DatabaseSizeNoDatabase) {" \
@@ -59,6 +60,8 @@ namespace /* anonymous */ {
 // Break the magic number of the given database.
 void breakDatabaseMagic(hs_database *db) {
     // database magic should be 0xdbdb at the start
+    size_t db_len = sizeof(struct hs_database) + db->length;
+    hs_db_unprotect(db, db_len);
     ASSERT_TRUE(memcmp("\xdb\xdb", db, 2) == 0);
     *(char *)db = 0xdc;
 }
@@ -66,19 +69,25 @@ void breakDatabaseMagic(hs_database *db) {
 // Break the version number of the given database.
 void breakDatabaseVersion(hs_database *db) {
     // database version is the second u32
+    size_t db_len = sizeof(struct hs_database) + db->length;
+    hs_db_unprotect(db, db_len);
     *((char *)db + 4) += 1;
 }
 
 // Break the platform data of the given database.
 void breakDatabasePlatform(hs_database *db) {
     // database platform is an aligned u64a 16 bytes in
+    size_t db_len = sizeof(struct hs_database) + db->length;
+    hs_db_unprotect(db, db_len);
     memset((char *)db + 16, 0xff, 8);
 }
 
 // Break the alignment of the bytecode for the given database.
 void breakDatabaseBytecode(hs_database *db) {
-    // bytecode ptr is a u32, 36 bytes in
-    unsigned int *bytecode = (unsigned int *)((char *)db + 36);
+    // bytecode ptr is a u32 at offsetof(hs_database, bytecode)
+    size_t db_len = sizeof(struct hs_database) + db->length;
+    hs_db_unprotect(db, db_len);
+    unsigned int *bytecode = (unsigned int *)((char *)db + offsetof(struct hs_database, bytecode));
     ASSERT_NE(0U, *bytecode);
     ASSERT_EQ(0U, (size_t)((char *)db + *bytecode) % 16U);
     *bytecode += 3;
@@ -907,6 +916,7 @@ TEST(HyperscanArgChecks, ScanBlockBrokenDatabaseMagic) {
     ASSERT_TRUE(scratch != nullptr);
 
     // break the database here, after scratch alloc
+    size_t db_len1 = sizeof(struct hs_database) + db->length;
     breakDatabaseMagic(db);
 
     err = hs_scan(db, "data", 4, 0, scratch, dummy_cb, nullptr);
@@ -915,7 +925,7 @@ TEST(HyperscanArgChecks, ScanBlockBrokenDatabaseMagic) {
     // teardown
     err = hs_free_scratch(scratch);
     ASSERT_EQ(HS_SUCCESS, err);
-    free(db);
+    hs_db_free(db, db_len1);
 }
 
 // hs_scan: Call with a database with broken version
@@ -1110,6 +1120,7 @@ TEST(HyperscanArgChecks, ScanVectorBrokenDatabaseMagic) {
     ASSERT_TRUE(scratch != nullptr);
 
     // break the database here, after scratch alloc
+    size_t db_len2 = sizeof(struct hs_database) + db->length;
     breakDatabaseMagic(db);
 
     const char *data[] = {"data", "data"};
@@ -1120,7 +1131,7 @@ TEST(HyperscanArgChecks, ScanVectorBrokenDatabaseMagic) {
     // teardown
     err = hs_free_scratch(scratch);
     ASSERT_EQ(HS_SUCCESS, err);
-    free(db);
+    hs_db_free(db, db_len2);
 }
 
 // hs_scan_vector: Call with a database with broken version
@@ -1369,15 +1380,22 @@ TEST(HyperscanArgChecks, AllocScratchBogusScratch) {
                                 &compile_err);
     ASSERT_EQ(HS_SUCCESS, err);
     ASSERT_TRUE(db != nullptr);
-    hs_scratch_t *blah = (hs_scratch_t *)malloc(100);
-    ASSERT_TRUE(blah != nullptr);
-    memset(blah, 0xf0, 100);
+    void *bogus = malloc(100);
+    if (bogus == nullptr) {
+        hs_free_database(db);
+        FAIL() << "malloc failed";
+    }
+    memset(bogus, 0xf0, 100);
+    hs_scratch_t *blah = (hs_scratch_t *)bogus;
     err = hs_alloc_scratch(db, &blah);
-    ASSERT_EQ(HS_INVALID, err);
 
     // teardown
-    free(blah);
+    if (blah != bogus) {
+        hs_free_scratch(blah);
+    }
+    free(bogus);
     hs_free_database(db);
+    ASSERT_EQ(HS_INVALID, err);
 }
 
 // hs_alloc_scratch: Call with broken database magic
@@ -1389,6 +1407,7 @@ TEST(HyperscanArgChecks, AllocScratchBadDatabaseMagic) {
     ASSERT_EQ(HS_SUCCESS, err);
     ASSERT_TRUE(db != nullptr);
 
+    size_t db_len3 = sizeof(struct hs_database) + db->length;
     breakDatabaseMagic(db);
 
     hs_scratch_t *scratch = nullptr;
@@ -1396,7 +1415,7 @@ TEST(HyperscanArgChecks, AllocScratchBadDatabaseMagic) {
     ASSERT_EQ(HS_INVALID, err);
 
     // teardown
-    free(db);
+    hs_db_free(db, db_len3);
 }
 
 // hs_alloc_scratch: Call with broken database version
@@ -1478,6 +1497,7 @@ TEST(HyperscanArgChecks, AllocScratchBadDatabaseCRC) {
     ASSERT_EQ(HS_SUCCESS, err);
 
     // for want of a better case, corrupt the "middle byte" of the database.
+    hs_db_unprotect(db, len);
     char *mid = (char *)db + len/2;
     *mid += 17;
 
@@ -1562,13 +1582,14 @@ TEST(HyperscanArgChecks, StreamSizeBogusDatabase) {
     ASSERT_EQ(HS_SUCCESS, err);
     ASSERT_LT(0U, len);
 
+    hs_db_unprotect(db, len);
     memset(db, 0xf0, len);
 
     size_t sz;
     err = hs_stream_size(db, &sz);
     ASSERT_EQ(HS_INVALID, err);
 
-    free(db);
+    hs_db_free(db, len);
 }
 
 // hs_stream_size: Call with a block-mode database
@@ -1890,10 +1911,15 @@ TEST(HyperscanArgChecks, DeserializeDatabaseBadLen) {
     char *bytes = nullptr;
     size_t length = 0;
     makeSerializedDatabase(&bytes, &length);
+    if (bytes == nullptr || length == 0) {
+        free(bytes);
+        FAIL() << "failed to build serialized database";
+    }
     hs_database_t *db = nullptr;
     hs_error_t err = hs_deserialize_database(bytes, length - 1, &db);
-    ASSERT_EQ(HS_INVALID, err);
+    hs_free_database(db);
     free(bytes);
+    ASSERT_EQ(HS_INVALID, err);
 }
 
 TEST(HyperscanArgChecks, DeserializeDatabaseBadLen2) {
@@ -1941,14 +1967,25 @@ TEST(HyperscanArgChecks, DeserializeDatabaseAtBadLen) {
     char *bytes = nullptr;
     size_t length = 0;
     makeSerializedDatabase(&bytes, &length);
+    if (bytes == nullptr || length == 0) {
+        free(bytes);
+        FAIL() << "failed to build serialized database";
+    }
     size_t db_length = 0;
     hs_error_t err = hs_serialized_database_size(bytes, length, &db_length);
-    ASSERT_EQ(HS_SUCCESS, err);
-    hs_database_t *db = (hs_database_t *)malloc(db_length);
+    hs_database_t *db = nullptr;
+    if (err == HS_SUCCESS) {
+        db = (hs_database_t *)malloc(db_length);
+    }
+    if (db == nullptr) {
+        free(bytes);
+        FAIL() << "failed to allocate database memory, err=" << err;
+    }
     err = hs_deserialize_database_at(bytes, length - 1, db);
-    ASSERT_EQ(HS_INVALID, err);
     free(bytes);
+    // Caller-owned memory: hs_free_database() would reject the unset magic.
     free(db);
+    ASSERT_EQ(HS_INVALID, err);
 }
 
 TEST(HyperscanArgChecks, DeserializeDatabaseAtBadLen2) {
@@ -1960,9 +1997,9 @@ TEST(HyperscanArgChecks, DeserializeDatabaseAtBadLen2) {
     ASSERT_EQ(HS_SUCCESS, err);
     hs_database_t *db = (hs_database_t *)malloc(db_length);
     err = hs_deserialize_database_at(bytes, length + 1, db);
-    ASSERT_EQ(HS_INVALID, err);
     free(bytes);
     free(db);
+    ASSERT_EQ(HS_INVALID, err);
 }
 
 TEST(HyperscanArgChecks, DeserializeDatabaseAtBadBytes) {
@@ -1975,9 +2012,9 @@ TEST(HyperscanArgChecks, DeserializeDatabaseAtBadBytes) {
     hs_database_t *db = (hs_database_t *)malloc(db_length);
     memset(bytes, 0xff, length); // scribble
     err = hs_deserialize_database_at(bytes, length, db);
-    ASSERT_EQ(HS_INVALID, err);
     free(bytes);
     free(db);
+    ASSERT_EQ(HS_INVALID, err);
 }
 
 TEST(HyperscanArgChecks, DeserializeDatabaseAtBadBytes2) {
@@ -1990,9 +2027,9 @@ TEST(HyperscanArgChecks, DeserializeDatabaseAtBadBytes2) {
     hs_database_t *db = (hs_database_t *)malloc(db_length);
     memset(bytes, 0, length); // scribble
     err = hs_deserialize_database_at(bytes, length, db);
-    ASSERT_EQ(HS_INVALID, err);
     free(bytes);
     free(db);
+    ASSERT_EQ(HS_INVALID, err);
 }
 
 TEST(HyperscanArgChecks, ScratchSizeNoSize) {
@@ -2035,12 +2072,15 @@ TEST(HyperscanArgChecks, ScratchSizeBadScratch) {
 TEST(HyperscanArgChecks, CloneBadScratch) {
     // Try cloning the scratch
     void *local_garbage = malloc(sizeof(garbage));
-    ASSERT_TRUE(local_garbage != nullptr);
+    if (local_garbage == nullptr) {
+        FAIL() << "malloc failed";
+    }
     memcpy(local_garbage, garbage, sizeof(garbage));
     hs_scratch_t *cloned = nullptr;
     hs_scratch_t *scratch = (hs_scratch_t *)local_garbage;
     hs_error_t err = hs_clone_scratch(scratch, &cloned);
     free(local_garbage);
+    hs_free_scratch(cloned);
     ASSERT_EQ(HS_INVALID, err);
 }
 
@@ -2054,16 +2094,19 @@ TEST(HyperscanArgChecks, ScanBadScratch) {
     ASSERT_TRUE(db != nullptr);
 
     void *local_garbage = malloc(sizeof(garbage));
-    ASSERT_TRUE(local_garbage != nullptr);
+    if (local_garbage == nullptr) {
+        hs_free_database(db);
+        FAIL() << "malloc failed";
+    }
     memcpy(local_garbage, garbage, sizeof(garbage));
 
     hs_scratch_t *scratch = (hs_scratch_t *)local_garbage;
     err = hs_scan(db, "data", 4, 0, scratch, dummy_cb, nullptr);
-    free(local_garbage);
-    ASSERT_EQ(HS_INVALID, err);
 
     // teardown
+    free(local_garbage);
     hs_free_database(db);
+    ASSERT_EQ(HS_INVALID, err);
 }
 
 // hs_scan_stream: bad scratch arg
@@ -2074,15 +2117,22 @@ TEST(HyperscanArgChecks, ScanStreamBadScratch) {
                                 &compile_err);
     ASSERT_EQ(HS_SUCCESS, err);
     ASSERT_TRUE(db != nullptr);
-    void *local_garbage = malloc(sizeof(garbage));
-    ASSERT_TRUE(local_garbage != nullptr);
-    memcpy(local_garbage, garbage, sizeof(garbage));
-    hs_scratch_t *scratch = (hs_scratch_t *)local_garbage;
 
     hs_stream_t *stream = nullptr;
     err = hs_open_stream(db, 0, &stream);
-    ASSERT_EQ(HS_SUCCESS, err);
-    ASSERT_TRUE(stream != nullptr);
+    if (err != HS_SUCCESS || stream == nullptr) {
+        hs_free_database(db);
+        FAIL() << "hs_open_stream failed, err=" << err;
+    }
+
+    void *local_garbage = malloc(sizeof(garbage));
+    if (local_garbage == nullptr) {
+        hs_close_stream(stream, nullptr, nullptr, nullptr);
+        hs_free_database(db);
+        FAIL() << "malloc failed";
+    }
+    memcpy(local_garbage, garbage, sizeof(garbage));
+    hs_scratch_t *scratch = (hs_scratch_t *)local_garbage;
 
     err = hs_scan_stream(stream, "data", 4, 0, scratch, nullptr, nullptr);
     EXPECT_NE(HS_SUCCESS, err);
@@ -2091,15 +2141,15 @@ TEST(HyperscanArgChecks, ScanStreamBadScratch) {
     // teardown
     err = hs_close_stream(stream, scratch, dummy_cb, nullptr);
     EXPECT_EQ(HS_INVALID, err);
+    free(local_garbage);
     scratch = nullptr;
     err = hs_alloc_scratch(db, &scratch);
-    ASSERT_EQ(HS_SUCCESS, err);
-    ASSERT_TRUE(scratch != nullptr);
+    EXPECT_EQ(HS_SUCCESS, err);
+    EXPECT_TRUE(scratch != nullptr);
     hs_close_stream(stream, scratch, nullptr, nullptr);
     hs_free_database(db);
     err = hs_free_scratch(scratch);
     ASSERT_EQ(HS_SUCCESS, err);
-    free(local_garbage);
 }
 
 // hs_reset_stream: bad scratch arg
@@ -2110,15 +2160,22 @@ TEST(HyperscanArgChecks, ResetStreamBadScratch) {
                                 &compile_err);
     ASSERT_EQ(HS_SUCCESS, err);
     ASSERT_TRUE(db != nullptr);
-    void *local_garbage = malloc(sizeof(garbage));
-    ASSERT_TRUE(local_garbage != nullptr);
-    memcpy(local_garbage, garbage, sizeof(garbage));
-    hs_scratch_t *scratch = (hs_scratch_t *)local_garbage;
 
     hs_stream_t *stream = nullptr;
     err = hs_open_stream(db, 0, &stream);
-    ASSERT_EQ(HS_SUCCESS, err);
-    ASSERT_TRUE(stream != nullptr);
+    if (err != HS_SUCCESS || stream == nullptr) {
+        hs_free_database(db);
+        FAIL() << "hs_open_stream failed, err=" << err;
+    }
+
+    void *local_garbage = malloc(sizeof(garbage));
+    if (local_garbage == nullptr) {
+        hs_close_stream(stream, nullptr, nullptr, nullptr);
+        hs_free_database(db);
+        FAIL() << "malloc failed";
+    }
+    memcpy(local_garbage, garbage, sizeof(garbage));
+    hs_scratch_t *scratch = (hs_scratch_t *)local_garbage;
 
     err = hs_reset_stream(stream, 0, scratch, dummy_cb, nullptr);
     EXPECT_NE(HS_SUCCESS, err);
@@ -2127,15 +2184,15 @@ TEST(HyperscanArgChecks, ResetStreamBadScratch) {
     // teardown
     err = hs_close_stream(stream, scratch, dummy_cb, nullptr);
     EXPECT_EQ(HS_INVALID, err);
+    free(local_garbage);
     scratch = nullptr;
     err = hs_alloc_scratch(db, &scratch);
-    ASSERT_EQ(HS_SUCCESS, err);
-    ASSERT_TRUE(scratch != nullptr);
+    EXPECT_EQ(HS_SUCCESS, err);
+    EXPECT_TRUE(scratch != nullptr);
     hs_close_stream(stream, scratch, nullptr, nullptr);
     hs_free_database(db);
     err = hs_free_scratch(scratch);
     ASSERT_EQ(HS_SUCCESS, err);
-    free(local_garbage);
 }
 
 // hs_scan_stream: bad scratch arg
@@ -2147,7 +2204,10 @@ TEST(HyperscanArgChecks, ScanVectorBadScratch) {
     ASSERT_EQ(HS_SUCCESS, err);
     ASSERT_TRUE(db != nullptr);
     void *local_garbage = malloc(sizeof(garbage));
-    ASSERT_TRUE(local_garbage != nullptr);
+    if (local_garbage == nullptr) {
+        hs_free_database(db);
+        FAIL() << "malloc failed";
+    }
     memcpy(local_garbage, garbage, sizeof(garbage));
     hs_scratch_t *scratch = (hs_scratch_t *)local_garbage;
 

@@ -65,12 +65,32 @@ set(unit_hyperscan_SOURCES
     hyperscan/stream_op.cpp
     hyperscan/test_util.cpp
     hyperscan/test_util.h
+    hyperscan/leftfix_oob.cpp
+    hyperscan/som_overflow.cpp
+    hyperscan/som_onmatch_oob.cpp
+    hyperscan/scatter_dest_oob.cpp
+    hyperscan/ekey_list_oob.cpp
+    hyperscan/lbr_repeat_oob.cpp
+    hyperscan/noodle_key_oob.cpp
+    hyperscan/logical_combination_dos.cpp
+    hyperscan/deserialization_rce.cpp
+    hyperscan/leftfix_lagindex_oob.cpp
+    hyperscan/mcclellan_oob.cpp
+    hyperscan/smallwrite_type_confusion.cpp
+    hyperscan/som_distance_underflow.cpp
+    hyperscan/noodle_program_id_dos.cpp
+    hyperscan/castle_oob.cpp
+    hyperscan/gough_som_loc_count_oob.cpp
     )
 add_executable(unit-hyperscan ${unit_hyperscan_SOURCES})
 if (BUILD_STATIC_AND_SHARED OR BUILD_SHARED_LIBS)
 target_link_libraries(unit-hyperscan hs_shared expressionutil)
 else()
 target_link_libraries(unit-hyperscan hs expressionutil)
+endif()
+# The tests sign forged databases through src/db_hmac.h, like the library.
+if (DB_INTEGRITY_HMAC)
+target_link_libraries(unit-hyperscan OpenSSL::Crypto)
 endif()
 
 
@@ -148,6 +168,7 @@ if (BUILD_CHIMERA)
         chimera/compat.cpp
         chimera/main.cpp
         chimera/scan.cpp
+        chimera/active_size.cpp
         )
     add_executable(unit-chimera ${unit_chimera_SOURCES})
     target_link_libraries(unit-chimera chimera hs pcre)
