@@ -301,7 +301,7 @@ hs_error_t db_validate_mcsheng_succ_table(const struct RoseEngine *rose,
             continue;
         }
 
-        if (unlikely(ni->nfaOffset + sizeof(struct NFA) > rose_size)) {
+        if (unlikely((u64a)ni->nfaOffset + sizeof(struct NFA) > rose_size)) {
             return HS_INVALID;
         }
 
@@ -312,7 +312,7 @@ hs_error_t db_validate_mcsheng_succ_table(const struct RoseEngine *rose,
             continue;
         }
 
-        if (unlikely(ni->nfaOffset + nfa->length > rose_size)) {
+        if (unlikely((u64a)ni->nfaOffset + nfa->length > rose_size)) {
             DEBUG_PRINTF("mcsheng[%u] NFA body out of bounds\n", qi);
             return HS_INVALID;
         }
@@ -483,7 +483,7 @@ hs_error_t db_validate_lbr_repeat_info(const struct RoseEngine *rose,
         if (!ni->nfaOffset || ni->nfaOffset >= rose_size) {
             continue;
         }
-        if (unlikely(ni->nfaOffset + sizeof(struct NFA) > rose_size)) {
+        if (unlikely((u64a)ni->nfaOffset + sizeof(struct NFA) > rose_size)) {
             return HS_INVALID;
         }
 
@@ -494,7 +494,7 @@ hs_error_t db_validate_lbr_repeat_info(const struct RoseEngine *rose,
         }
 
         /* Whole NFA blob must fit inside rose. */
-        if (unlikely(ni->nfaOffset + nfa->length > rose_size)) {
+        if (unlikely((u64a)ni->nfaOffset + nfa->length > rose_size)) {
             DEBUG_PRINTF("LBR NFA[%u] body out of bounds\n", qi);
             return HS_INVALID;
         }
@@ -566,7 +566,7 @@ hs_error_t db_validate_castle_engines(const struct RoseEngine *rose,
         if (!ni->nfaOffset || ni->nfaOffset >= rose_size) {
             continue;
         }
-        if (unlikely(ni->nfaOffset + sizeof(struct NFA) > rose_size)) {
+        if (unlikely((u64a)ni->nfaOffset + sizeof(struct NFA) > rose_size)) {
             return HS_INVALID;
         }
 
@@ -884,7 +884,7 @@ hs_error_t db_validate_tamarama_offsets(const struct RoseEngine *rose,
             continue;
         }
 
-        if (unlikely(ni->nfaOffset + sizeof(struct NFA) > rose_size)) {
+        if (unlikely((u64a)ni->nfaOffset + sizeof(struct NFA) > rose_size)) {
             return HS_INVALID;
         }
 
@@ -895,7 +895,7 @@ hs_error_t db_validate_tamarama_offsets(const struct RoseEngine *rose,
             continue;
         }
 
-        if (unlikely(ni->nfaOffset + nfa->length > rose_size)) {
+        if (unlikely((u64a)ni->nfaOffset + nfa->length > rose_size)) {
             return HS_INVALID;
         }
         
@@ -947,7 +947,7 @@ hs_error_t db_validate_tamarama_offsets(const struct RoseEngine *rose,
             u32 child_off = subOffsets[i];
 
             if (unlikely(child_off >= tama_len ||
-                         child_off + sizeof(struct NFA) > tama_len)) {
+                         (u64a)child_off + sizeof(struct NFA) > tama_len)) {
                 DEBUG_PRINTF("Tamarama[%u] sub[%u] offset %u out of bounds "
                              "(tama_len=%u)\n", qi, i, child_off, tama_len);
                 return HS_INVALID;
@@ -956,7 +956,7 @@ hs_error_t db_validate_tamarama_offsets(const struct RoseEngine *rose,
 	 /* Verify child NFA body fits within the Tamarama image */
             const struct NFA *child =
                 (const struct NFA *)(tama_base + child_off);
-            if (unlikely(child_off + child->length > tama_len)) {
+            if (unlikely((u64a)child_off + child->length > tama_len)) {
                 DEBUG_PRINTF("Tamarama[%u] sub[%u] child body overflows\n",
                              qi, i);
                 return HS_INVALID;
@@ -995,7 +995,7 @@ hs_error_t db_validate_limex_reach_map(const struct RoseEngine *rose,
             continue;
         }
 
-        if (unlikely(ni->nfaOffset + sizeof(struct NFA) > rose_size)) {
+        if (unlikely((u64a)ni->nfaOffset + sizeof(struct NFA) > rose_size)) {
             return HS_INVALID;
         }
 
@@ -1006,7 +1006,7 @@ hs_error_t db_validate_limex_reach_map(const struct RoseEngine *rose,
             continue;
         }
 
-        if (unlikely(ni->nfaOffset + nfa->length > rose_size)) {
+        if (unlikely((u64a)ni->nfaOffset + nfa->length > rose_size)) {
             return HS_INVALID;
         }
 
@@ -1152,7 +1152,7 @@ hs_error_t db_validate_limex_repeats(const struct RoseEngine *rose,
             continue;
         }
 
-        if (unlikely(ni->nfaOffset + sizeof(struct NFA) > rose_size)) {
+        if (unlikely((u64a)ni->nfaOffset + sizeof(struct NFA) > rose_size)) {
             DEBUG_PRINTF("NFA[%u] header out of bounds\n", qi);
             return HS_INVALID;
         }
@@ -1192,7 +1192,7 @@ hs_error_t db_validate_limex_repeats(const struct RoseEngine *rose,
             continue;
         }
 
-        if (unlikely(ni->nfaOffset + nfa->length > rose_size)) {
+        if (unlikely((u64a)ni->nfaOffset + nfa->length > rose_size)) {
             DEBUG_PRINTF("NFA[%u] body out of bounds\n", qi);
             return HS_INVALID;
         }
@@ -1700,7 +1700,7 @@ hs_error_t db_validate_mpv_offsets(const struct RoseEngine *rose,
             continue;
         }
 
-        if (unlikely(ni->nfaOffset + sizeof(struct NFA) > rose_size)) {
+        if (unlikely((u64a)ni->nfaOffset + sizeof(struct NFA) > rose_size)) {
             DEBUG_PRINTF("NFA[%u] header out of bounds\n", qi);
             return HS_INVALID;
         }
@@ -1787,7 +1787,7 @@ hs_error_t db_validate_mcclellan_like_engines(const struct RoseEngine *rose,
             continue;
         }
 
-        if (unlikely(ni->nfaOffset + sizeof(struct NFA) > rose_size)) {
+        if (unlikely((u64a)ni->nfaOffset + sizeof(struct NFA) > rose_size)) {
             return HS_INVALID;
         }
 
@@ -1799,7 +1799,7 @@ hs_error_t db_validate_mcclellan_like_engines(const struct RoseEngine *rose,
             continue;
         }
 
-        if (unlikely(ni->nfaOffset + nfa->length > rose_size)) {
+        if (unlikely((u64a)ni->nfaOffset + nfa->length > rose_size)) {
             DEBUG_PRINTF("mcclellan-like[%u] NFA body out of bounds\n", qi);
             return HS_INVALID;
         }
@@ -1882,7 +1882,7 @@ hs_error_t db_validate_mcclellan_like_engines(const struct RoseEngine *rose,
                                      (u64a)sizeof(struct NFA) +
                                      (u64a)entry_accel_offset;
                     /* Accel structure is ~24 bytes; require full fit. */
-                    if (unlikely(abs_accel + 24 > ni->nfaOffset + nfa_len)) {
+                    if (unlikely(abs_accel + 24 > (u64a)ni->nfaOffset + nfa_len)) {
                         DEBUG_PRINTF("mcclellan-like[%u] aux[%u] accel_offset %u out of bounds\n",
                                      qi, i, entry_accel_offset);
                         return HS_INVALID;
