@@ -45,7 +45,22 @@ extern "C"
 
 struct RoseEngine; /* forward declaration for validateStateLayout */
 
-#define HS_DB_VERSION HS_VERSION_32BIT
+/**
+ * Serialized database format revision of this fork, in the low byte of
+ * HS_DB_VERSION (upstream leaves it 0; hs_serialized_database_info() shows
+ * only major.minor.patch). The security fixes replaced the CRC/reserved
+ * header fields with a 32-byte digest, so databases serialized by 5.4.2 are
+ * rejected with HS_DB_VERSION_ERROR instead of failing the length or digest
+ * checks with HS_INVALID. The HMAC and checksum builds store different
+ * digests, so each has its own revision.
+ */
+#if defined(HS_DB_INTEGRITY_HMAC)
+#define HS_DB_FORMAT_REVISION 1
+#else
+#define HS_DB_FORMAT_REVISION 2
+#endif
+
+#define HS_DB_VERSION (HS_VERSION_32BIT | HS_DB_FORMAT_REVISION)
 
 /**
  * Compile-time magic number used to identify a valid Hyperscan database.

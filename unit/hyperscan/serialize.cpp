@@ -588,6 +588,35 @@ static void makeSerializedDB(char **bytes, size_t *length) {
     hs_free_database(db);
 }
 
+// A database serialized by a release with the old header (version low byte 0,
+// as in 5.4.2) or by the other digest build must be rejected as a version
+// mismatch, not as a corrupt database.
+TEST(Serialize, OldFormatRevisionIsVersionError) {
+    char *bytes = nullptr;
+    size_t length = 0;
+    makeSerializedDB(&bytes, &length);
+
+    const u32 other_revision = HS_DB_FORMAT_REVISION == 1 ? 2 : 1;
+    const u32 versions[] = {
+        HS_VERSION_32BIT,                  // 5.4.2 header
+        HS_VERSION_32BIT | other_revision, // the other digest build
+    };
+    for (u32 version : versions) {
+        memcpy(bytes + sizeof(u32), &version, sizeof(version));
+
+        hs_database_t *db = nullptr;
+        EXPECT_EQ(HS_DB_VERSION_ERROR,
+                  hs_deserialize_database(bytes, length, &db));
+        EXPECT_EQ(nullptr, db);
+
+        size_t db_len = 0;
+        EXPECT_EQ(HS_DB_VERSION_ERROR,
+                  hs_serialized_database_size(bytes, length, &db_len));
+    }
+
+    free(bytes);
+}
+
 TEST(Serialize, HmacTamperDetectDeserialize) {
     char *bytes = nullptr;
     size_t length = 0;
