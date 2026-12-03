@@ -737,7 +737,7 @@ hs_error_t db_validate_noodle_table(const struct RoseEngine *rose,
             continue;
         }
         if (unlikely(off >= rose_size ||
-                     off + sizeof(struct HWLM) > rose_size)) {
+                     (u64a)off + sizeof(struct HWLM) > rose_size)) {
             return HS_INVALID;
         }
 
@@ -826,7 +826,7 @@ hs_error_t db_validate_fdr_engine_id(const struct RoseEngine *rose,
         }
 
         if (unlikely(off >= rose_size ||
-                     off + sizeof(struct HWLM) > rose_size)) {
+                     (u64a)off + sizeof(struct HWLM) > rose_size)) {
             DEBUG_PRINTF("HWLM matcher offset %u out of bounds\n", off);
             return HS_INVALID;
         }
@@ -1256,7 +1256,7 @@ hs_error_t db_validate_limex_repeats(const struct RoseEngine *rose,
 
             /* 2. NFARepeatInfo must fit inside the engine blob. */
             if (unlikely(info_off >= limex_len ||
-                         info_off + sizeof(struct NFARepeatInfo) > limex_len)) {
+                         (u64a)info_off + sizeof(struct NFARepeatInfo) > limex_len)) {
                 DEBUG_PRINTF("LimEx[%u] repeat[%u] info out of bounds\n",
                              qi, i);
                 return HS_INVALID;
@@ -2099,7 +2099,8 @@ hs_error_t db_validate_leftfix_lag_index(const struct RoseEngine *rose,
         return HS_INVALID;
     }
     
-    if (unlikely(leftfixBeginQueue + activeLeftCount > rose->queueCount)) {
+    if (unlikely((u64a)leftfixBeginQueue + activeLeftCount >
+                 rose->queueCount)) {
         DEBUG_PRINTF("leftfixBeginQueue + activeLeftCount out of range: "
                      "%u + %u > queueCount %u\n",
                      leftfixBeginQueue, activeLeftCount, rose->queueCount);
@@ -2463,14 +2464,14 @@ hs_error_t db_validate_rose_programs(const struct RoseEngine *rose,
     /* Only noodle-type HWLM matchers embed a noodTable at this offset. */
     u32 fmatcherOffset = rose->fmatcherOffset;
     if (fmatcherOffset && fmatcherOffset < rose_size &&
-        fmatcherOffset + sizeof(struct HWLM) <= rose_size) {
+        (u64a)fmatcherOffset + sizeof(struct HWLM) <= rose_size) {
         const struct HWLM *hwlm =
             (const struct HWLM *)(rose_base + fmatcherOffset);
         if (hwlm->type == HWLM_ENGINE_NOOD) {
-            u32 nood_table_offset =
-                fmatcherOffset + (u32)ROUNDUP_CL(sizeof(struct HWLM));
+            u64a nood_table_offset =
+                (u64a)fmatcherOffset + ROUNDUP_CL(sizeof(struct HWLM));
             if (nood_table_offset + sizeof(struct noodTable) > rose_size) {
-                DEBUG_PRINTF("noodTable overflow: offset=%u size=%u rose_size=%u\n",
+                DEBUG_PRINTF("noodTable overflow: offset=%llu size=%u rose_size=%u\n",
                              nood_table_offset,
                              (u32)sizeof(struct noodTable), rose_size);
                 return HS_INVALID;
@@ -2552,7 +2553,13 @@ hs_error_t db_validate_rose_offsets(const hs_database_t *db) {
         DEBUG_PRINTF("null rose engine\n");
         return HS_INVALID;
     }
-    
+
+    // rose->size is read below: the bytecode must hold a whole RoseEngine.
+    if (unlikely(db->length < sizeof(struct RoseEngine))) {
+        DEBUG_PRINTF("bytecode shorter than a RoseEngine\n");
+        return HS_INVALID;
+    }
+
     // Get the size of the RoseEngine structure
     u32 rose_size = rose->size;
 
@@ -3161,6 +3168,12 @@ hs_error_t dbIsValid(const hs_database_t *db) {
         return HS_INVALID;
     }
 
+    // Every check below reads RoseEngine fields: the bytecode must hold one.
+    if (unlikely(db->length < sizeof(struct RoseEngine))) {
+        DEBUG_PRINTF("bytecode shorter than a RoseEngine\n");
+        return HS_INVALID;
+    }
+
     const struct RoseEngine *rose = hs_get_bytecode(db);
 
     // Validate stream-state stateOffsets layout (CWE-122).
@@ -3386,7 +3399,17 @@ hs_error_t HS_CDECL hs_serialized_database_info(const char *bytes,
         return ret;
     }
 
+    // The mode is read from the bytecode: it must be there, and be one of the
+    // modes print_database_string() knows.
+    if (unlikely(header.length < offsetof(struct RoseEngine, mode) +
+                                     sizeof(u32))) {
+        return HS_INVALID;
+    }
     u32 mode = unaligned_load_u32(bytes + offsetof(struct RoseEngine, mode));
+    if (unlikely(mode != HS_MODE_BLOCK && mode != HS_MODE_STREAM &&
+                 mode != HS_MODE_VECTORED)) {
+        return HS_INVALID;
+    }
 
     return print_database_string(info, header.version, header.platform, mode);
 }

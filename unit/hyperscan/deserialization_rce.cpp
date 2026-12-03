@@ -396,4 +396,36 @@ TEST(DeserializationRce, ValidInstructionParametersAccepted) {
     free(serialized);
 }
 
+// A database whose bytecode is shorter than a RoseEngine, with a resealed
+// digest: deserialization must reject it before reading RoseEngine fields
+// (rose->size), and hs_serialized_database_info() before reading the mode.
+TEST(DeserializationRce, RejectBytecodeShorterThanRoseEngine) {
+    char *serialized = nullptr;
+    size_t length = 0;
+    ASSERT_TRUE(make_serialized_db("abc", &serialized, &length))
+        << "Failed to create DB";
+
+    const u32 short_len = 8; // less than offsetof(RoseEngine, mode) + 4
+    const size_t short_total = sizeof(hs_database_t) + short_len;
+    ASSERT_LT(short_total, length);
+    char *forged = static_cast<char *>(calloc(1, short_total));
+    ASSERT_NE(nullptr, forged);
+    memcpy(forged, serialized, short_total);
+    memcpy(forged + 2 * sizeof(u32), &short_len, sizeof(short_len));
+    reseal_bytecode_hmac(forged);
+    reseal_header_hmac(forged);
+
+    hs_database_t *db = nullptr;
+    EXPECT_EQ(HS_INVALID, hs_deserialize_database(forged, short_total, &db));
+    EXPECT_EQ(nullptr, db);
+
+    char *info = nullptr;
+    EXPECT_EQ(HS_INVALID,
+              hs_serialized_database_info(forged, short_total, &info));
+    EXPECT_EQ(nullptr, info);
+
+    free(forged);
+    free(serialized);
+}
+
 } // namespace
